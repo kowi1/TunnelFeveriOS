@@ -1,106 +1,52 @@
-A CMake toolchain file for iOS (+ Catalyst), watchOS, tvOS and macOS development with full simulator support and toggleable options!
+# TunnelFever iOS
 
-### NEW!
-* Experimental Catalyst support (iOS on macOS)
-* macOS support and experimental Apple Silicon support
-* Deprecated options now removed.
-* Builds now run on Github Actions
+iOS port of TunnelFever, a C++ OpenGL ES game. A SwiftUI app hosts the game engine, which is shared with the Android version, and adds Google Mobile Ads and StoreKit in-app purchases.
 
-ios-cmake
-=========
+## Project layout
 
-[![catalyst-jobs](https://github.com/leetal/ios-cmake/actions/workflows/catalyst.yml/badge.svg)](https://github.com/leetal/ios-cmake/actions/workflows/catalyst.yml) &nbsp; [![combined-jobs](https://github.com/leetal/ios-cmake/actions/workflows/combined.yml/badge.svg)](https://github.com/leetal/ios-cmake/actions/workflows/combined.yml) &nbsp; [![ios-jobs](https://github.com/leetal/ios-cmake/actions/workflows/ios.yml/badge.svg)](https://github.com/leetal/ios-cmake/actions/workflows/ios.yml)
+| Path | What it is |
+|---|---|
+| `TunnelFever/` | SwiftUI app: `OpenGLView.swift` (OpenGL ES view and render loop), `TouchLocatingView.swift` (touch input), `AdView.swift` / `InterstitialView.swift` (AdMob), `PurchaseView.swift` (StoreKit) |
+| `test-wrapper.h/.mm`, `swift_call.h`, `TunnelFever-Bridging-Header.h` | Objective-C++ bridge between Swift and the C++ engine (`testWrapper` class) |
+| `Test.cpp/.hpp` | Standalone OpenGL ES test renderer (a spinning cube) used by the wrapper |
+| `cpp/` | Game engine source (scenes, renderers, obstacles), plus the bundled `glm/` math library and `cpp/CMakeLists.txt` |
+| `cpp/data/` | Data compiled into the engine (`.inl` geometry, strings, shaders) |
+| `cpp/assets/` | Shaders and textures copied into the app bundle |
+| `Pods/`, `Podfile` | CocoaPods dependencies (Google Mobile Ads), committed to the repo |
+| `TunnelFeverConfig.storekit` | StoreKit test config for local IAP testing |
 
-[![macos-jobs](https://github.com/leetal/ios-cmake/actions/workflows/macos.yml/badge.svg)](https://github.com/leetal/ios-cmake/actions/workflows/macos.yml) &nbsp; [![tvos-jobs](https://github.com/leetal/ios-cmake/actions/workflows/tvos.yml/badge.svg)](https://github.com/leetal/ios-cmake/actions/workflows/tvos.yml) &nbsp; [![watchos-jobs](https://github.com/leetal/ios-cmake/actions/workflows/watchos.yml/badge.svg)](https://github.com/leetal/ios-cmake/actions/workflows/watchos.yml)
+Firebase is currently disabled: there are no Firebase pods, and `FirebaseApp.configure()` is commented out.
 
-Tested with the following combinations:
-* XCode 11.7
-  - iOS SDK 9.0 & 11.0
-  - watchOS SDK 5.0
-  - tvOS SDK 11.0
-* XCode 12.5.1
-  - iOS SDK 12.0
-  - watchOS SDK 7.0
-  - macOS SDK 10.13
-  - iOS, watchOS, tvOS combined builds, mixed SDKs
-* XCode 13.2
-  - Mac Catalyst SDK 13.0
-  - macOS SDK 11.0
+## Requirements
 
-## Platform flag options (-DPLATFORM=_flag_)
+- macOS with Xcode (iOS deployment target is 15.0)
+- CMake: `brew install cmake`
+- **Firebase C++ SDK.** `cpp/CMakeLists.txt` calls `add_subdirectory()` on it, so CMake fails if the SDK is missing. The path is hard-coded:
+  ```cmake
+  set(FIREBASE_CPP_SDK_DIR /Users/admin/firebase_cpp_sdk)
+  ```
+  Change this line to point to your copy of the SDK, for example `~/firebase_cpp_sdk`.
 
-* _OS_ - to build for iOS (armv7, armv7s, arm64) **DEPRECATED in favour of OS64**
-* _OS64_ - to build for iOS (arm64 only)
-* _OS64COMBINED_ - to build for iOS & iOS Simulator (FAT lib) (arm64, x86_64)
-* _SIMULATOR_ - to build for iOS simulator 32 bit (i386) **DEPRECATED**
-* _SIMULATOR64_ - to build for iOS simulator 64 bit (x86_64)
-* _SIMULATORARM64_ - to build for iOS simulator 64 bit (arm64)
-* _TVOS_ - to build for tvOS (arm64)
-* _TVOSCOMBINED_ - to build for tvOS & tvOS Simulator (arm64, x86_64)
-* _SIMULATOR_TVOS_ - to build for tvOS Simulator (x86_64)
-* _WATCHOS_ - to build for watchOS (armv7k, arm64_32)
-* _WATCHOSCOMBINED_ - to build for watchOS & Simulator (armv7k, arm64_32, i386)
-* _SIMULATOR_WATCHOS_ - to build for watchOS Simulator (i386)
-* _MAC_ - to build for macOS (x86_64)
-* _MAC_ARM64_ - to build for macOS on Apple Silicon (arm64)
-* _MAC_UNIVERSAL_ - to build for macOS on x86_64 and Apple Silicon (arm64) combined
-* _MAC_CATALYST_ - to build iOS for Mac (Catalyst, x86_64)
-* _MAC_CATALYST_ARM64_ - to build iOS for Mac on Apple Silicon (Catalyst, arm64)
+## Getting started
 
-# Example usage 
-**_NOTE_: Change the `-DPLATFORM` to an applicable value if targeting another platform.**
+The app target links `libgame.a` and `libglm.a` from a CMake-generated Xcode project at `cpp/build/Project.xcodeproj`. That project is not committed (`build/` is gitignored), so generate it first:
 
-```bash
-cd example/example-lib
-mkdir build
-cd build
-cmake .. -G Xcode -DCMAKE_TOOLCHAIN_FILE=../../ios.toolchain.cmake -DPLATFORM=OS64
-cmake --build . --config Release
+```sh
+cmake -S cpp -B cpp/build -G Xcode \
+  -DCMAKE_SYSTEM_NAME=iOS \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 ```
 
-This will build the library for the given PLATFORM. In this case, iOS with the arm64 architecture.
+`-DCMAKE_POLICY_VERSION_MINIMUM=3.5` is required with CMake 4.x, because `cpp/CMakeLists.txt` declares `cmake_minimum_required(VERSION 3.4.1)`.
 
-### COMBINED Options
-The options called *COMBINED (OS64COMBINED, TVOSCOMBINED and WATCHOSCOMBINED) will build complete FAT-libraries for 
-the given platform. These FAT-libraries include slices for both device and simulator, making the distribution and 
-usage of the library much more simple!
+Then open **`TunnelFever.xcworkspace`**, not the `.xcodeproj`, and build and run the `TunnelFever` scheme. The app target uses `libgame.a` and `libglm.a` from `cpp/build/Project.xcodeproj`.
 
-Example:
-```bash
-cmake . -G Xcode -DCMAKE_TOOLCHAIN_FILE=../../ios.toolchain.cmake -DPLATFORM=OS64COMBINED
-cmake --build . --config Release
-cmake --install . --config Release # Necessary to build combined library
-```
+Re-run the `cmake` command whenever you add or remove files in `cpp/CMakeLists.txt`.
 
-**_NOTE_: The COMBINED options _ONLY_ work with the Xcode generator (-G Xcode) on CMake versions 3.14+!**
+## CocoaPods
 
----
+`Pods/` is committed, so you don't need `pod install` just to build. If you change the `Podfile`, run `pod install`.
 
-### Exposed Variables
-`XCODE_VERSION` - Version number (not including Build version) of Xcode detected.
+## Testing in-app purchases
 
-`SDK_VERSION` - Version of SDK being used.
-
-`CMAKE_OSX_ARCHITECTURES` - Architectures being compiled for (generated from PLATFORM).
-
-`APPLE_TARGET_TRIPLE` - Used by autoconf build systems. 
-
-### Additional Options
-`-DENABLE_BITCODE=(BOOL)` - Enabled by default, specify FALSE or 0 to disable bitcode
-
-`-DENABLE_ARC=(BOOL)` - Enabled by default, specify FALSE or 0 to disable ARC
-
-`-DENABLE_VISIBILITY=(BOOL)` - Disabled by default, specify TRUE or 1 to enable symbol visibility support
-
-`-DENABLE_STRICT_TRY_COMPILE=(BOOL)` - Disabled by default, specify TRUE or 1 to enable strict compiler checks (will run linker on all compiler checks whenever needed)
-
-`-DARCHS=(STRING)` - Valid values are: armv7, armv7s, arm64, i386, x86_64, armv7k, arm64_32. By default it will build for all valid architectures based on `-DPLATFORM` (see above)
-
-__*To combine all platforms into the same FAT-library, either build any of the "*COMBINED*" platform types OR use the 
-LIPO tool. More information on how to combine libraries with LIPO is readily available on the net.*__
-
-## Thanks To
-
-* [natbro](https://github.com/natbro) for adding tvOS support
-* [MSNexploder](https://github.com/MSNexploder) for adding OS64 and arm64e support
-* [garryyan](https://github.com/garryyan) for adding watchOS support
+To test purchases locally, select `TunnelFeverConfig.storekit` under **Scheme → Run → Options → StoreKit Configuration**.
